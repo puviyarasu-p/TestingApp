@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Vertical Movement Tracker</title>
+
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+        font-family: Arial, sans-serif;
+      }
+
+      body {
+        background: #111827;
+        color: white;
+        min-height: 100vh;
+        padding: 20px;
+      }
+
+      h1 {
+        text-align: center;
+        margin-bottom: 20px;
+      }
+
+      .controls {
+        display: flex;
+        justify-content: center;
+        gap: 10px;
+        margin-bottom: 20px;
+        flex-wrap: wrap;
+      }
+
+      button {
+        padding: 12px 20px;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 16px;
+      }
+
+      .start {
+        background: #10b981;
+        color: white;
+      }
+
+      .reset {
+        background: #ef4444;
+        color: white;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 15px;
+      }
+
+      .card {
+        background: #1f2937;
+        border-radius: 12px;
+        padding: 20px;
+        text-align: center;
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+      }
+
+      .label {
+        font-size: 14px;
+        opacity: 0.8;
+      }
+
+      .value {
+        font-size: 28px;
+        font-weight: bold;
+        margin-top: 10px;
+      }
+
+      .status-up {
+        color: #22c55e;
+      }
+
+      .status-down {
+        color: #ef4444;
+      }
+
+      .status-stable {
+        color: #f59e0b;
+      }
+
+      .footer {
+        margin-top: 20px;
+        text-align: center;
+        opacity: 0.7;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>📱 Vertical Movement Tracker</h1>
+
+    <div class="controls">
+      <button class="start" onclick="startTracking()">Start Tracking</button>
+
+      <button class="reset" onclick="resetTracking()">Reset</button>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="label">Current Height</div>
+        <div id="height" class="value">0 cm</div>
+      </div>
+
+      <div class="card">
+        <div class="label">Maximum Height</div>
+        <div id="maxHeight" class="value">0 cm</div>
+      </div>
+
+      <div class="card">
+        <div class="label">Speed</div>
+        <div id="speed" class="value">0 cm/s</div>
+      </div>
+
+      <div class="card">
+        <div class="label">Direction</div>
+        <div id="direction" class="value status-stable">Stable</div>
+      </div>
+
+      <div class="card">
+        <div class="label">Total Up Distance</div>
+        <div id="upDistance" class="value">0 cm</div>
+      </div>
+
+      <div class="card">
+        <div class="label">Total Down Distance</div>
+        <div id="downDistance" class="value">0 cm</div>
+      </div>
+
+      <div class="card">
+        <div class="label">Vertical Acceleration</div>
+        <div id="acceleration" class="value">0</div>
+      </div>
+
+      <div class="card">
+        <div class="label">Tracking Status</div>
+        <div id="status" class="value">Idle</div>
+      </div>
+    </div>
+
+    <div class="footer">
+      Sensor-based estimation using Accelerometer + Gyroscope + Low Pass Filter
+    </div>
+
+    <script>
+      class LowPassFilter {
+        constructor(alpha = 0.15) {
+          this.alpha = alpha;
+          this.last = 0;
+        }
+
+        filter(value) {
+          this.last = this.alpha * value + (1 - this.alpha) * this.last;
+
+          return this.last;
+        }
+      }
+
+      const filter = new LowPassFilter(0.15);
+
+      let tracking = false;
+
+      let velocity = 0;
+      let height = 0;
+
+      let maxHeight = 0;
+
+      let totalUp = 0;
+      let totalDown = 0;
+
+      let lastHeight = 0;
+
+      let lastTimestamp = null;
+
+      let gravityX = 0;
+      let gravityY = 0;
+      let gravityZ = 0;
+
+      let beta = 0;
+      let gamma = 0;
+
+      const heightEl = document.getElementById("height");
+      const maxHeightEl = document.getElementById("maxHeight");
+      const speedEl = document.getElementById("speed");
+      const directionEl = document.getElementById("direction");
+      const upDistanceEl = document.getElementById("upDistance");
+      const downDistanceEl = document.getElementById("downDistance");
+      const accelerationEl = document.getElementById("acceleration");
+      const statusEl = document.getElementById("status");
+
+      function updateDashboard(heightCM, speedCM, direction, accel) {
+        heightEl.innerText = heightCM.toFixed(1) + " cm";
+
+        maxHeightEl.innerText = maxHeight.toFixed(1) + " cm";
+
+        speedEl.innerText = speedCM.toFixed(1) + " cm/s";
+
+        upDistanceEl.innerText = totalUp.toFixed(1) + " cm";
+
+        downDistanceEl.innerText = totalDown.toFixed(1) + " cm";
+
+        accelerationEl.innerText = accel.toFixed(3);
+
+        directionEl.innerText = direction;
+
+        directionEl.className =
+          "value " +
+          (direction === "UP"
+            ? "status-up"
+            : direction === "DOWN"
+              ? "status-down"
+              : "status-stable");
+      }
+
+      function resetTracking() {
+        velocity = 0;
+        height = 0;
+        maxHeight = 0;
+        totalUp = 0;
+        totalDown = 0;
+        lastHeight = 0;
+        lastTimestamp = null;
+
+        updateDashboard(0, 0, "Stable", 0);
+
+        statusEl.innerText = "Reset";
+      }
+
+      window.addEventListener("deviceorientation", (event) => {
+        beta = event.beta || 0;
+        gamma = event.gamma || 0;
+      });
+
+      window.addEventListener("devicemotion", (event) => {
+        if (!tracking) return;
+
+        const now = performance.now();
+
+        if (lastTimestamp === null) {
+          lastTimestamp = now;
+          return;
+        }
+
+        const dt = (now - lastTimestamp) / 1000;
+
+        lastTimestamp = now;
+
+        const acc = event.accelerationIncludingGravity;
+
+        if (!acc) return;
+
+        gravityX = gravityX * 0.9 + acc.x * 0.1;
+
+        gravityY = gravityY * 0.9 + acc.y * 0.1;
+
+        gravityZ = gravityZ * 0.9 + acc.z * 0.1;
+
+        const linearX = acc.x - gravityX;
+
+        const linearY = acc.y - gravityY;
+
+        const linearZ = acc.z - gravityZ;
+
+        let verticalAccel = linearZ;
+
+        verticalAccel = filter.filter(verticalAccel);
+
+        if (Math.abs(verticalAccel) < 0.03) verticalAccel = 0;
+
+        velocity += verticalAccel * dt;
+
+        velocity *= 0.995;
+
+        if (Math.abs(velocity) < 0.005) velocity = 0;
+
+        height += velocity * dt;
+
+        const deltaHeight = height - lastHeight;
+
+        if (deltaHeight > 0) {
+          totalUp += deltaHeight * 100;
+        }
+
+        if (deltaHeight < 0) {
+          totalDown += Math.abs(deltaHeight * 100);
+        }
+
+        lastHeight = height;
+
+        const heightCM = height * 100;
+
+        if (heightCM > maxHeight) maxHeight = heightCM;
+
+        let direction = "STABLE";
+
+        if (velocity > 0.03) direction = "UP";
+
+        if (velocity < -0.03) direction = "DOWN";
+
+        updateDashboard(heightCM, velocity * 100, direction, verticalAccel);
+      });
+
+      async function startTracking() {
+        try {
+          if (
+            typeof DeviceMotionEvent !== "undefined" &&
+            typeof DeviceMotionEvent.requestPermission === "function"
+          ) {
+            const permission = await DeviceMotionEvent.requestPermission();
+
+            if (permission !== "granted") {
+              alert("Motion permission denied");
+              return;
+            }
+          }
+
+          tracking = true;
+
+          statusEl.innerText = "Tracking";
+        } catch (err) {
+          console.error(err);
+
+          alert("Sensor permission error");
+        }
+      }
+    </script>
+  </body>
+</html>
